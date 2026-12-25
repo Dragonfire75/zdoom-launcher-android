@@ -57,3 +57,14 @@ This builds LZDoom and links OpenAL Soft for sound support, applying ARM alignme
    - Place `liblzdoom.so`, `libSDL2.so`, and the required `.pk3` files (`lzdoom.pk3`, `brightmaps.pk3`, `lights.pk3`, etc.) into your device storage under `Android/data/com.raylib.zdoom.launcher/files/engine` (or use the **ENGINE** / **FILES** tab in the launcher).
    - Place your game WAD files (`doom.wad`, `doom2.wad`, mods, etc.) into the files directory.
 3. **Launch & Play**: Tap **PLAY** to start the engine. Use the on-screen touch layout editor to customize controls.
+
+---
+
+## Screenshots
+
+*(Place your screenshots in a `screenshots/` directory and reference them here)*
+
+| Launcher UI (Files / Settings) | Touch Control Editor | In-Game Gameplay |
+| :---: | :---: | :---: |
+| ![Launcher UI](screenshots/launcher-ui.png) | ![Touch Editor](screenshots/touch-editor.png) | ![Gameplay](screenshots/gameplay.png) |
+
