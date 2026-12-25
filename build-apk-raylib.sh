@@ -381,7 +381,10 @@ if [ -f "screenshots/icon.png" ]; then
 fi
 
 RES_FLAG=""
-[ -d "$PKG/res" ] && RES_FLAG="-R $PKG/res"
+if [ -d "$PKG/res" ]; then
+  aapt2 compile --dir "$PKG/res" -o "$WORK/res.zip" || die 'aapt2 compile failed.'
+  RES_FLAG="-R $WORK/res.zip"
+fi
 
 aapt2 link --manifest "$PKG/AndroidManifest.xml" -I "$JAR" \
   $RES_FLAG \
