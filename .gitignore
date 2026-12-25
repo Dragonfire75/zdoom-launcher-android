@@ -1,0 +1,12 @@
+# Build outputs & generated artifacts
+build-engine-android/
+build-raylib-apk/
+dist/
+*.apk
+*.idsig
+
+# CMake / Ninja artifacts
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+.ninja_*
