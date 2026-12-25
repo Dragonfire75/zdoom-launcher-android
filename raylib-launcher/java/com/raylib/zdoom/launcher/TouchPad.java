@@ -143,6 +143,10 @@ public class TouchPad extends View {
     private float sensMul = 1.0f, opacity = 0.7f;
     private boolean invertY = false;
 
+    /** true = fixed 8-way D-pad, false = joystick. Kept in prefs so the launcher cannot overwrite it. */
+    private boolean dpadMode = false;
+    private final float[] aimX = new float[32], aimY = new float[32];
+
     // Fire pointer tracking
     private int lastFireId = -1;
     private float lastFx, lastFy;
@@ -203,6 +207,7 @@ public class TouchPad extends View {
         setHapticFeedbackEnabled(true);
         prefs = c.getSharedPreferences("touchpad", Context.MODE_PRIVATE);
         showExtra = prefs.getBoolean("extra", true);
+        dpadMode = prefs.getBoolean("dpad", false);
         line.setStyle(Paint.Style.STROKE);
         line.setStrokeWidth(3f);
         txt.setTextAlign(Paint.Align.CENTER);
@@ -440,6 +445,9 @@ public class TouchPad extends View {
         CheckBox tapCb = addCheckBox(root, "Tap look area = click / fire", tapFire);
         CheckBox mlmCb = addCheckBox(root, "Move like mouse (Trackpad move)", moveLikeMouse);
 
+        String[] moveStyles = {"Joystick", "D-pad (8-way)"};
+        Spinner moveSp = addSpinner(root, "Movement control:", moveStyles, dpadMode ? 1 : 0);
+
         String[] dtMoves = {"None", "Jump", "Use", "Run Toggle"};
         Spinner dtMoveSp = addSpinner(root, "Double-Tap Move Action:", dtMoves, doubleTapMove);
 
@@ -510,6 +518,10 @@ public class TouchPad extends View {
                 rendererIdx = rendSp.getSelectedItemPosition();
                 scaleIdx = scaleSp.getSelectedItemPosition();
                 fpsIdx = fpsSp.getSelectedItemPosition();
+
+                releaseGameInput();
+                dpadMode = moveSp.getSelectedItemPosition() == 1;
+                prefs.edit().putBoolean("dpad", dpadMode).apply();
 
                 saveAllSettings(ctx);
                 invalidate();
@@ -616,15 +628,34 @@ public class TouchPad extends View {
         else { heldKeys.remove(code); SDLActivity.onNativeKeyUp(code); }
     }
 
+    private float moveRadius() {
+        if (dpadMode) return side() * 0.17f;
+        return side() * ((moveLikeMouse || trackpadMove) ? 0.08f : 0.14f);
+    }
+
+    private static boolean isFire(Btn b) {
+        return b != null && (b.key == KeyEvent.KEYCODE_CTRL_LEFT || b.key == KeyEvent.KEYCODE_ALT_LEFT);
+    }
+
+    /** Short key press that never releases a key a finger is still holding on a button. */
+    private void tapKey(int code, int ms) {
+        if (buttonHolds(code)) return;
+        key(code, true);
+        postDelayed(() -> { if (!buttonHolds(code)) key(code, false); }, ms);
+    }
+
+    private boolean buttonHolds(int code) {
+        for (Btn b : owner) if (b != null && b.key == code) return true;
+        return false;
+    }
+
     private void triggerDoubleTapAction(int action) {
         switch (action) {
             case 1:
-                key(KeyEvent.KEYCODE_Q, true);
-                postDelayed(() -> key(KeyEvent.KEYCODE_Q, false), 80);
+                tapKey(KeyEvent.KEYCODE_Q, 80);
                 break;
             case 2:
-                key(KeyEvent.KEYCODE_SPACE, true);
-                postDelayed(() -> key(KeyEvent.KEYCODE_SPACE, false), 80);
+                tapKey(KeyEvent.KEYCODE_SPACE, 80);
                 break;
             case 3:
                 run = !run;
@@ -893,26 +924,24 @@ public class TouchPad extends View {
     }
 
         private void stick() {
-        float R = side() * 0.14f;
+        float R = moveRadius();
         float dx = px - sx, dy = py - sy;
         float dist = (float) Math.hypot(dx, dy);
 
-        // Dynamic floating base: adjust radius for trackpad mode
-        float maxR = (moveLikeMouse || trackpadMove) ? (side() * 0.08f) : R;
-        if (!fixedStick && dist > maxR) {
-            float k = (dist - maxR) / dist;
+        // Floating joystick follows the thumb. The D-pad and fixed stick stay where they are.
+        if (!dpadMode && !fixedStick && dist > R) {
+            float k = (dist - R) / dist;
             sx += dx * k; sy += dy * k;
             dx = px - sx; dy = py - sy;
-            dist = maxR;
+            dist = R;
         }
-        R = maxR;
 
         float n = dist / R;
         boolean f = false, b = false, l = false, r = false;
 
         if (n <= deadZone) {
             stickSector = -1;
-        } else if (stick8Way) {
+        } else if (stick8Way || dpadMode) {
             double ang = Math.atan2(-dy, dx);
             if (ang < 0) ang += 2.0 * Math.PI;
             int sector = (int) Math.round(ang / (Math.PI / 4.0)) & 7;
@@ -958,87 +987,6 @@ public class TouchPad extends View {
             run = wantShift;
             key(KeyEvent.KEYCODE_SHIFT_LEFT, wantShift);
         }
-    }
-
-    private void _old_stick_unused() {
-        float R = side() * 0.14f;
-        float dx = px - sx, dy = py - sy;
-        float dist = (float) Math.hypot(dx, dy);
-
-        if (moveLikeMouse) {
-            // Trackpad / relative swipe movement
-            float Rm = side() * 0.08f;
-            if (dist > Rm) {
-                float k = (dist - Rm) / dist;
-                sx += dx * k; sy += dy * k;
-                dx = px - sx; dy = py - sy;
-                dist = Rm;
-            }
-            R = Rm;
-        } else if (!fixedStick && dist > R) {
-            float k = (dist - R) / dist;
-            sx += dx * k; sy += dy * k;
-            dx = px - sx; dy = py - sy;
-            dist = R;
-        }
-
-        float n = dist / R;
-        boolean f = false, b = false, l = false, r = false;
-        if (n <= deadZone) stickSector = -1;
-
-        if (stick8Way) {
-            // 8-way output: round the thumb angle to the nearest 45 degrees.
-            // Doom is a D-pad game: a 20-degree push is a clean cardinal, a 45-degree push is a
-            // clean diagonal. This is what makes the stick feel like a real D-pad instead of
-            // "sometimes 4-way, sometimes 8-way" depending on how the thumb arrived.
-            if (n > deadZone) {
-                double ang = Math.atan2(-dy, dx);          // 0 = east, +pi/2 = north
-                if (ang < 0) ang += 2.0 * Math.PI;
-                int sector = (int) Math.round(ang / (Math.PI / 4.0)) & 7;
-                // Hysteresis: stay in the current sector until the thumb is clearly (about 8 degrees) past the
-                // boundary, so a thumb resting near 22.5 degrees does not flicker between forward and forward+strafe.
-                if (stickSector >= 0 && sector != stickSector) {
-                    double diff = Math.abs(ang - stickSector * (Math.PI / 4.0));
-                    if (diff > Math.PI) diff = 2.0 * Math.PI - diff;
-                    if (diff < Math.PI / 8.0 + Math.toRadians(8.0)) sector = stickSector;
-                }
-                stickSector = sector;
-                // 0=E, 1=NE, 2=N, 3=NW, 4=W, 5=SW, 6=S, 7=SE
-                switch (sector) {
-                    case 0: r = true; break;
-                    case 1: r = true; f = true; break;
-                    case 2: f = true; break;
-                    case 3: l = true; f = true; break;
-                    case 4: l = true; break;
-                    case 5: l = true; b = true; break;
-                    case 6: b = true; break;
-                    case 7: r = true; b = true; break;
-                }
-            }
-        } else {
-            // Old analog behaviour: independent X/Y with hysteresis and diagBias.
-            float ax = Math.abs(dx), ay = Math.abs(dy);
-            float wx = Math.max(0f, (ax / R - deadZone) / (1f - deadZone));
-            float wy = Math.max(0f, (ay / R - deadZone) / (1f - deadZone));
-            f = dy < 0 && wy > (fw ? 0.05f : 0.10f);
-            b = dy > 0 && wy > (bk ? 0.05f : 0.10f);
-            l = dx < 0 && wx > (lf ? 0.05f : 0.10f);
-            r = dx > 0 && wx > (rt ? 0.05f : 0.10f);
-            if ((l || r) && (f || b)) {
-                if (ay > ax * diagBias)      { l = false; r = false; }
-                else if (ax > ay * diagBias) { f = false; b = false; }
-            }
-        }
-
-        if (f != fw) { fw = f; key(KeyEvent.KEYCODE_W, f); }
-        if (b != bk) { bk = b; key(KeyEvent.KEYCODE_S, b); }
-        if (l != lf) { lf = l; key(KeyEvent.KEYCODE_A, l); }
-        if (r != rt) { rt = r; key(KeyEvent.KEYCODE_D, r); }
-
-        // Auto-run at runZone, but only when the engine's own cl_run is OFF: with cl_run 1 the
-        // engine already always runs, and holding SHIFT on top of it does nothing useful.
-        boolean wantRun = !runAlways && n > runZone && (f || b || l || r);
-        if (wantRun != run) { run = wantRun; key(KeyEvent.KEYCODE_SHIFT_LEFT, wantRun); }
     }
 
     // stickOff: reset base
@@ -1126,8 +1074,7 @@ public class TouchPad extends View {
             SDLActivity.onNativeMouse(1, MotionEvent.ACTION_UP, x, y, false);
         } else {
             // In-game: trigger attack key without injecting absolute mouse coordinates
-            key(KeyEvent.KEYCODE_CTRL_LEFT, true);
-            postDelayed(() -> key(KeyEvent.KEYCODE_CTRL_LEFT, false), 60);
+            tapKey(KeyEvent.KEYCODE_CTRL_LEFT, 60);
         }
     }
 
@@ -1228,7 +1175,7 @@ public class TouchPad extends View {
 
                 Btn b = hit(x, y);
                 if (b != null) {
-                    if (id < owner.length) owner[id] = b;
+                    if (id < owner.length) { owner[id] = b; aimX[id] = x; aimY[id] = y; }
                     press(b, true);
                     if (b.key == KeyEvent.KEYCODE_CTRL_LEFT || b.key == KeyEvent.KEYCODE_ALT_LEFT) {
                         lastFireId = id;
@@ -1242,15 +1189,18 @@ public class TouchPad extends View {
                         menuId = id;
                         pointer(MotionEvent.ACTION_DOWN, x, y);
                     }
-                } else if (x < getWidth() * zoneSplit && stickId == -1) {
+                } else if (stickId == -1 && (dpadMode
+                        ? Math.hypot(x - getWidth() * 0.16f, y - getHeight() * 0.68f) <= moveRadius() * 1.4f
+                        : x < getWidth() * zoneSplit)) {
                     stickId = id;
-                    if (fixedStick) {
+                    if (fixedStick || dpadMode) {
                         sx = getWidth() * 0.16f;
                         sy = getHeight() * 0.68f;
                     } else {
                         sx = x; sy = y;
                     }
                     px = x; py = y;
+                    if (dpadMode) stick();   // a D-pad moves as soon as it is touched
 
                     if (now - lastMoveTapTime < DOUBLE_TAP_TIMEOUT) {
                         triggerDoubleTapAction(doubleTapMove);
@@ -1266,13 +1216,11 @@ public class TouchPad extends View {
 
                     if (now - lastLookTapTime < DOUBLE_TAP_TIMEOUT) {
                         if (doubleTapLook == 1) {
-                            key(KeyEvent.KEYCODE_CTRL_LEFT, true);
-                            postDelayed(() -> key(KeyEvent.KEYCODE_CTRL_LEFT, false), 80);
+                            tapKey(KeyEvent.KEYCODE_CTRL_LEFT, 80);
                         } else if (doubleTapLook == 2) {
                             runCmd("centerview");
                         } else if (doubleTapLook == 3) {
-                            key(KeyEvent.KEYCODE_Q, true);
-                            postDelayed(() -> key(KeyEvent.KEYCODE_Q, false), 80);
+                            tapKey(KeyEvent.KEYCODE_Q, 80);
                         }
                     }
                     lastLookTapTime = now;
@@ -1286,6 +1234,9 @@ public class TouchPad extends View {
 
                     if (wheelActive && id == wheelId) {
                         updateWheelSelection(x, y);
+                    } else if (id < owner.length && isFire(owner[id]) && !menuMode) {
+                        look(x - aimX[id], y - aimY[id]);
+                        aimX[id] = x; aimY[id] = y;
                     } else if (id == menuId) {
                         pointer(MotionEvent.ACTION_MOVE, x, y);
                     } else if (id == stickId) {
@@ -1300,11 +1251,7 @@ public class TouchPad extends View {
                             lookMoved = true;
                         }
                         look(dx, dy);
-                    } // FIRE/ALT are handled by their own pointer (owner[] above); they never
-                      // steal look movement from the look pointer. Dragging a finger that is
-                      // on FIRE used to be the only way to look while firing; now the look
-                      // pointer and the FIRE pointer are independent, which is the normal
-                      // two-thumb grip.
+                    }
                 }
                 break;
             }
@@ -1364,6 +1311,20 @@ public class TouchPad extends View {
         }
     }
 
+    private void drawDpad(Canvas c, float x, float y, float R) {
+        float a = R * 0.34f;   // half width of one arm
+        fill.setColor(al(0x44000000));
+        c.drawCircle(x, y, R, fill);
+        boolean[] on = { fw, bk, lf, rt };
+        float[][] arm = { {-a, -R, a, -a}, {-a, a, a, R}, {-R, -a, -a, a}, {a, -a, R, a} };
+        line.setColor(al(0xAAFFFFFF));
+        for (int i = 0; i < 4; i++) {
+            fill.setColor(al(on[i] ? 0xCC2A75C0 : 0x55FFFFFF));
+            c.drawRect(x + arm[i][0], y + arm[i][1], x + arm[i][2], y + arm[i][3], fill);
+            c.drawRect(x + arm[i][0], y + arm[i][1], x + arm[i][2], y + arm[i][3], line);
+        }
+    }
+
     @Override
     protected void onDraw(Canvas c) {
         int w = getWidth(), h = getHeight();
@@ -1384,8 +1345,10 @@ public class TouchPad extends View {
         }
 
                 // 2. Analog Stick (Delta Touch style with walk & run rings)
-        if (!menuMode && showSticks && !editLayoutMode) {
-            float R = side() * 0.14f;
+        if (!menuMode && dpadMode && !editLayoutMode) {
+            drawDpad(c, w * 0.16f, h * 0.68f, moveRadius());
+        } else if (!menuMode && showSticks && !editLayoutMode) {
+            float R = moveRadius();
             float baseX = (stickId != -1) ? sx : (fixedStick ? w * 0.16f : w * 0.16f);
             float baseY = (stickId != -1) ? sy : (fixedStick ? h * 0.68f : h * 0.68f);
 
