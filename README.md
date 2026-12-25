@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="screenshots/icon.png" width="128" alt="ZDoom Launcher Android App Icon"/>
+</p>
+
 # ZDoom Launcher for Android
 
 `zdoom-launcher-android` is an advanced, high-performance Android launcher and build framework for running ZDoom derivatives (specifically **LZDoom** / **GZDoom** architecture) on ARM Android devices (`armeabi-v7a`, `aarch64`).
