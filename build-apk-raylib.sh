@@ -344,6 +344,7 @@ cat > "$PKG/AndroidManifest.xml" <<MANIFEST
   <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
   <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE"/>
   <application android:label="ZDoom Raylib"
+      android:icon="@drawable/ic_launcher"
       android:requestLegacyExternalStorage="true"
       android:hasCode="true"
       android:extractNativeLibs="true"
@@ -373,7 +374,17 @@ MANIFEST
 
 BASE="$WORK/base.apk"
 rm -f "$BASE"
+
+if [ -f "screenshots/icon.png" ]; then
+  mkdir -p "$PKG/res/drawable"
+  cp "screenshots/icon.png" "$PKG/res/drawable/ic_launcher.png"
+fi
+
+RES_FLAG=""
+[ -d "$PKG/res" ] && RES_FLAG="-R $PKG/res"
+
 aapt2 link --manifest "$PKG/AndroidManifest.xml" -I "$JAR" \
+  $RES_FLAG \
   --min-sdk-version "$API" --target-sdk-version 28 \
   --version-code 2 --version-name 2.0 \
   -A "$PKG/assets" -o "$BASE" || die 'aapt2 link failed.'
